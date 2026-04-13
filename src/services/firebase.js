@@ -13,6 +13,13 @@ class Firebase {
     this.auth = app.auth();
   }
 
+  // Validate IDs to prevent misuse of doc() with crafted values
+  _validateId = (id) => {
+    if (typeof id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+      throw new Error("Invalid id parameter");
+    }
+  };
+
   // AUTH ACTIONS ------------
 
   createAccount = (email, password) =>
@@ -34,9 +41,15 @@ class Firebase {
 
   passwordReset = (email) => this.auth.sendPasswordResetEmail(email);
 
-  addUser = (id, user) => this.db.collection("users").doc(id).set(user);
+  addUser = (id, user) => {
+    this._validateId(id);
+    return this.db.collection("users").doc(id).set(user);
+  };
 
-  getUser = (id) => this.db.collection("users").doc(id).get();
+  getUser = (id) => {
+    this._validateId(id);
+    return this.db.collection("users").doc(id).get();
+  };
 
   passwordUpdate = (password) => this.auth.currentUser.updatePassword(password);
 
@@ -80,8 +93,10 @@ class Firebase {
         .catch((error) => reject(error));
     });
 
-  updateProfile = (id, updates) =>
-    this.db.collection("users").doc(id).update(updates);
+  updateProfile = (id, updates) => {
+    this._validateId(id);
+    return this.db.collection("users").doc(id).update(updates);
+  };
 
   onAuthStateChanged = () =>
     new Promise((resolve, reject) => {
@@ -94,15 +109,21 @@ class Firebase {
       });
     });
 
-  saveBasketItems = (items, userId) =>
-    this.db.collection("users").doc(userId).update({ basket: items });
+  saveBasketItems = (items, userId) => {
+    this._validateId(userId);
+    const safeItems = Array.isArray(items) ? items : [];
+    return this.db.collection("users").doc(userId).update({ basket: safeItems });
+  };
 
   setAuthPersistence = () =>
     this.auth.setPersistence(app.auth.Auth.Persistence.LOCAL);
 
   // // PRODUCT ACTIONS --------------
 
-  getSingleProduct = (id) => this.db.collection("products").doc(id).get();
+  getSingleProduct = (id) => {
+    this._validateId(id);
+    return this.db.collection("products").doc(id).get();
+  };
 
   getProducts = (lastRefKey) => {
     let didTimeout = false;
@@ -111,6 +132,7 @@ class Firebase {
       (async () => {
         if (lastRefKey) {
           try {
+            if (typeof lastRefKey === "string") this._validateId(lastRefKey);
             const query = this.db
               .collection("products")
               .orderBy(app.firestore.FieldPath.documentId())
@@ -135,8 +157,9 @@ class Firebase {
           }, 15000);
 
           try {
-            const totalQuery = await this.db.collection("products").get();
-            const total = totalQuery.docs.length;
+            // Avoid fetching the entire collection (can be expensive/abusive).
+            // If a total count is needed, use a dedicated counter or Firestore count() aggregation.
+            let total = null;
             const query = this.db
               .collection("products")
               .orderBy(app.firestore.FieldPath.documentId())
@@ -175,14 +198,22 @@ class Firebase {
         }, 15000);
 
         try {
+          const safeSearchKey = typeof searchKey === "string" ? searchKey.trim() : "";
+          if (!safeSearchKey) {
+            clearTimeout(timeout);
+            resolve({ products: [], lastKey: null });
+            return;
+          }
+          // limit number of tokens to prevent abuse of array-contains-any
+          const tokens = safeSearchKey.split(/\s+/).slice(0, 10);
           const searchedNameRef = productsRef
             .orderBy("name_lower")
-            .where("name_lower", ">=", searchKey)
-            .where("name_lower", "<=", `${searchKey}\uf8ff`)
+            .where("name_lower", ">=", safeSearchKey)
+            .where("name_lower", "<=", `${safeSearchKey}\uf8ff`)
             .limit(12);
           const searchedKeywordsRef = productsRef
             .orderBy("dateAdded", "desc")
-            .where("keywords", "array-contains-any", searchKey.split(" "))
+            .where("keywords", "array-contains-any", tokens)
             .limit(12);
 
           // const totalResult = await totalQueryRef.get();
@@ -244,8 +275,10 @@ class Firebase {
       .limit(itemsCount)
       .get();
 
-  addProduct = (id, product) =>
-    this.db.collection("products").doc(id).set(product);
+  addProduct = (id, product) => {
+    this._validateId(id);
+    return this.db.collection("products").doc(id).set(product);
+  };
 
   generateKey = () => this.db.collection("products").doc().id;
 
@@ -258,10 +291,15 @@ class Firebase {
 
   deleteImage = (id) => this.storage.ref("products").child(id).delete();
 
-  editProduct = (id, updates) =>
-    this.db.collection("products").doc(id).update(updates);
+  editProduct = (id, updates) => {
+    this._validateId(id);
+    return this.db.collection("products").doc(id).update(updates);
+  };
 
-  removeProduct = (id) => this.db.collection("products").doc(id).delete();
+  removeProduct = (id) => {
+    this._validateId(id);
+    return this.db.collection("products").doc(id).delete();
+  };
 }
 
 const firebaseInstance = new Firebase();

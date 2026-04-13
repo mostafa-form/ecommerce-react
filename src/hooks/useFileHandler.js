@@ -17,12 +17,18 @@ const useFileHandler = (initState) => {
 
   const onFileChange = (event, { name, type }) => {
     const val = event.target.value;
-    const img = event.target.files[0];
+    const img = event.target.files && event.target.files[0];
+    if (!img) {
+      // no file selected
+      return;
+    }
     const size = img.size / 1024 / 1024;
-    const regex = /(\.jpg|\.jpeg|\.png)$/i;
+    const filename = img.name || val;
+    const regex = /\.(jpe?g|png)$/i;
 
     setFileLoading(true);
-    if (!regex.exec(val)) {
+    // prefer regex.test and also verify MIME type when available
+    if (!regex.test(filename) || (img.type && !/image\/(jpeg|png)/i.test(img.type))) {
       alert('File type must be JPEG or PNG', 'error');
       setFileLoading(false);
     } else if (size > 0.5) {
