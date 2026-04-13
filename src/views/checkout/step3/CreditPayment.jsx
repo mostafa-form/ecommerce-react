@@ -18,10 +18,22 @@ const CreditPayment = () => {
 
     if (cb && cn && cl) {
       if (values.type === 'credit') {
-        cardInputRef.current.focus();
+        if (cardInputRef.current && typeof cardInputRef.current.focus === 'function') {
+          try {
+            cardInputRef.current.focus();
+          } catch (e) {
+            // ignore focusing errors
+          }
+        }
         cn.style.height = `${cb.offsetHeight + cl.offsetHeight}px`;
       } else {
-        cardInputRef.current.blur();
+        if (cardInputRef.current && typeof cardInputRef.current.blur === 'function') {
+          try {
+            cardInputRef.current.blur();
+          } catch (e) {
+            // ignore blurring errors
+          }
+        }
         cn.style.height = `${cb.offsetHeight}px`;
       }
     }
@@ -29,6 +41,7 @@ const CreditPayment = () => {
 
   useEffect(() => {
     toggleCollapse();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [values.type]);
 
   const onCreditModeChange = (e) => {
@@ -39,8 +52,29 @@ const CreditPayment = () => {
   };
 
   const handleOnlyNumberInput = (e) => {
-    const { key } = e.nativeEvent;
-    if (/\D/.test(key) && key !== 'Backspace') {
+    const evt = e.nativeEvent || {};
+    const { key } = evt;
+
+    // Allow control/meta keys (copy/paste), navigation, and common edit keys
+    const allowedKeys = new Set([
+      'Backspace',
+      'Delete',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+      'ArrowDown',
+      'Tab',
+      'Enter'
+    ]);
+
+    if (evt.ctrlKey || evt.metaKey || allowedKeys.has(key)) {
+      return;
+    }
+
+    // If key is undefined (some input methods), allow and rely on pattern/inputmode or validation elsewhere
+    if (!key) return;
+
+    if (/\D/.test(key)) {
       e.preventDefault();
     }
   };
@@ -96,6 +130,7 @@ const CreditPayment = () => {
             <div className="checkout-fieldset">
               <div className="checkout-field">
                 <Field
+                  disabled={false}
                   name="name"
                   type="text"
                   label="* Name on Card"
@@ -114,6 +149,7 @@ const CreditPayment = () => {
                   label="* Card Number"
                   placeholder="Enter your card number"
                   component={CustomInput}
+                  inputMode="numeric"
                 />
               </div>
             </div>
@@ -121,9 +157,9 @@ const CreditPayment = () => {
               <div className="checkout-field">
                 <Field
                   name="expiry"
-                  type="date"
+                  type="month"
                   label="* Expiry Date"
-                  placeholder="Enter your expiry date"
+                  placeholder="MM / YYYY"
                   component={CustomInput}
                 />
               </div>
@@ -136,6 +172,7 @@ const CreditPayment = () => {
                   label="* CCV"
                   placeholder="****"
                   component={CustomInput}
+                  inputMode="numeric"
                 />
               </div>
             </div>
