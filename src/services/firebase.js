@@ -20,6 +20,45 @@ class Firebase {
     }
   };
 
+  // Basic check for plain objects
+  _isPlainObject = (v) =>
+    v &&
+    typeof v === "object" &&
+    v.constructor === Object &&
+    Object.prototype.toString.call(v) === "[object Object]";
+
+  // Whitelist fields from user-supplied objects to avoid unintended writes
+  _sanitizeObject = (obj, allowed = []) => {
+    if (!this._isPlainObject(obj)) return {};
+    const out = {};
+    allowed.forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(obj, k)) {
+        out[k] = obj[k];
+      }
+    });
+    return out;
+  };
+
+  // Sanitize basket/items arrays: limit length, validate ids, and normalize qty
+  _sanitizeItemsArray = (items) => {
+    if (!Array.isArray(items)) return [];
+    const MAX_ITEMS = 100;
+    const safe = [];
+    for (let i = 0; i < Math.min(items.length, MAX_ITEMS); i += 1) {
+      const it = items[i];
+      if (!this._isPlainObject(it)) continue;
+      const id = typeof it.id === "string" ? it.id : null;
+      const qty =
+        Number.isInteger(it.qty) || (typeof it.qty === "string" && /^\d+$/.test(it.qty))
+          ? parseInt(it.qty, 10)
+          : null;
+      if (id && /^[a-zA-Z0-9_-]+$/.test(id) && qty && qty > 0) {
+        safe.push({ id, qty });
+      }
+    }
+    return safe;
+  };
+
   // AUTH ACTIONS ------------
 
   createAccount = (email, password) =>
@@ -43,7 +82,17 @@ class Firebase {
 
   addUser = (id, user) => {
     this._validateId(id);
-    return this.db.collection("users").doc(id).set(user);
+    const safeUser = this._sanitizeObject(user, [
+      "fullname",
+      "email",
+      "address",
+      "mobile",
+      "avatar",
+      "banner",
+      "basket"
+    ]);
+    // Use merge to avoid accidentally wiping other fields
+    return this.db.collection("users").doc(id).set(safeUser, { merge: true });
   };
 
   getUser = (id) => {
@@ -95,7 +144,19 @@ class Firebase {
 
   updateProfile = (id, updates) => {
     this._validateId(id);
-    return this.db.collection("users").doc(id).update(updates);
+    const safeUpdates = this._sanitizeObject(updates, [
+      "fullname",
+      "email",
+      "address",
+      "mobile",
+      "avatar",
+      "banner"
+    ]);
+    if (Object.keys(safeUpdates).length === 0) {
+      // Nothing safe to update
+      return Promise.reject(new Error("No valid profile fields to update"));
+    }
+    return this.db.collection("users").doc(id).update(safeUpdates);
   };
 
   onAuthStateChanged = () =>
@@ -111,7 +172,7 @@ class Firebase {
 
   saveBasketItems = (items, userId) => {
     this._validateId(userId);
-    const safeItems = Array.isArray(items) ? items : [];
+    const safeItems = this._sanitizeItemsArray(items);
     return this.db.collection("users").doc(userId).update({ basket: safeItems });
   };
 
@@ -204,8 +265,12 @@ class Firebase {
             resolve({ products: [], lastKey: null });
             return;
           }
-          // limit number of tokens to prevent abuse of array-contains-any
-          const tokens = safeSearchKey.split(/\s+/).slice(0, 10);
+          // limit and sanitize tokens to prevent abuse of array-contains-any
+          const tokens = safeSearchKey
+            .split(/\s+/)
+            .map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 30))
+            .filter(Boolean)
+            .slice(0, 10);
           const searchedNameRef = productsRef
             .orderBy("name_lower")
             .where("name_lower", ">=", safeSearchKey)
@@ -277,7 +342,18 @@ class Firebase {
 
   addProduct = (id, product) => {
     this._validateId(id);
-    return this.db.collection("products").doc(id).set(product);
+    const safeProduct = this._sanitizeObject(product, [
+      "name",
+      "name_lower",
+      "description",
+      "price",
+      "keywords",
+      "isFeatured",
+      "isRecommended",
+      "dateAdded",
+      "images"
+    ]);
+    return this.db.collection("products").doc(id).set(safeProduct, { merge: true });
   };
 
   generateKey = () => this.db.collection("products").doc().id;
@@ -293,7 +369,20 @@ class Firebase {
 
   editProduct = (id, updates) => {
     this._validateId(id);
-    return this.db.collection("products").doc(id).update(updates);
+    const safeUpdates = this._sanitizeObject(updates, [
+      "name",
+      "name_lower",
+      "description",
+      "price",
+      "keywords",
+      "isFeatured",
+      "isRecommended",
+      "images"
+    ]);
+    if (Object.keys(safeUpdates).length === 0) {
+      return Promise.reject(new Error("No valid product fields to update"));
+    }
+    return this.db.collection("products").doc(id).update(safeUpdates);
   };
 
   removeProduct = (id) => {
