@@ -13,6 +13,34 @@ class Firebase {
     this.auth = app.auth();
   }
 
+  // internal helpers
+  _validateId(id) {
+    if (typeof id !== "string" || !/^[\w-]{1,150}$/.test(id)) {
+      throw new Error("Invalid id");
+    }
+  }
+
+  _validateSearchKey(searchKey) {
+    if (typeof searchKey !== "string") {
+      throw new Error("Invalid search key");
+    }
+    const key = searchKey.trim().toLowerCase();
+    if (!key.length || key.length > 100) {
+      throw new Error("Invalid search key");
+    }
+    // allow only letters, numbers and spaces
+    if (!/^[a-z0-9\s]+$/.test(key)) {
+      throw new Error("Invalid characters in search key");
+    }
+    return key;
+  }
+
+  _validateUpdates(updates) {
+    if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
+      throw new Error("Invalid updates object");
+    }
+  }
+
   // AUTH ACTIONS ------------
 
   createAccount = (email, password) =>
@@ -34,9 +62,18 @@ class Firebase {
 
   passwordReset = (email) => this.auth.sendPasswordResetEmail(email);
 
-  addUser = (id, user) => this.db.collection("users").doc(id).set(user);
+  addUser = (id, user) => {
+    this._validateId(id);
+    if (!user || typeof user !== "object") {
+      return Promise.reject(new Error("Invalid user object"));
+    }
+    return this.db.collection("users").doc(id).set(user);
+  };
 
-  getUser = (id) => this.db.collection("users").doc(id).get();
+  getUser = (id) => {
+    this._validateId(id);
+    return this.db.collection("users").doc(id).get();
+  };
 
   passwordUpdate = (password) => this.auth.currentUser.updatePassword(password);
 
@@ -80,8 +117,15 @@ class Firebase {
         .catch((error) => reject(error));
     });
 
-  updateProfile = (id, updates) =>
-    this.db.collection("users").doc(id).update(updates);
+  updateProfile = (id, updates) => {
+    try {
+      this._validateId(id);
+      this._validateUpdates(updates);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return this.db.collection("users").doc(id).update(updates);
+  };
 
   onAuthStateChanged = () =>
     new Promise((resolve, reject) => {
@@ -94,15 +138,27 @@ class Firebase {
       });
     });
 
-  saveBasketItems = (items, userId) =>
-    this.db.collection("users").doc(userId).update({ basket: items });
+  saveBasketItems = (items, userId) => {
+    try {
+      this._validateId(userId);
+      if (!Array.isArray(items)) {
+        throw new Error("Invalid items array");
+      }
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return this.db.collection("users").doc(userId).update({ basket: items });
+  };
 
   setAuthPersistence = () =>
     this.auth.setPersistence(app.auth.Auth.Persistence.LOCAL);
 
   // // PRODUCT ACTIONS --------------
 
-  getSingleProduct = (id) => this.db.collection("products").doc(id).get();
+  getSingleProduct = (id) => {
+    this._validateId(id);
+    return this.db.collection("products").doc(id).get();
+  };
 
   getProducts = (lastRefKey) => {
     let didTimeout = false;
@@ -110,6 +166,11 @@ class Firebase {
     return new Promise((resolve, reject) => {
       (async () => {
         if (lastRefKey) {
+          // validate pagination key (expect snapshot or string id)
+          if (typeof lastRefKey !== "object" && typeof lastRefKey !== "string") {
+            reject(new Error("Invalid pagination key"));
+            return;
+          }
           try {
             const query = this.db
               .collection("products")
@@ -175,14 +236,15 @@ class Firebase {
         }, 15000);
 
         try {
+          const key = this._validateSearchKey(searchKey);
           const searchedNameRef = productsRef
             .orderBy("name_lower")
-            .where("name_lower", ">=", searchKey)
-            .where("name_lower", "<=", `${searchKey}\uf8ff`)
+            .where("name_lower", ">=", key)
+            .where("name_lower", "<=", `${key}\uf8ff`)
             .limit(12);
           const searchedKeywordsRef = productsRef
             .orderBy("dateAdded", "desc")
-            .where("keywords", "array-contains-any", searchKey.split(" "))
+            .where("keywords", "array-contains-any", key.split(/\s+/))
             .limit(12);
 
           // const totalResult = await totalQueryRef.get();
@@ -244,8 +306,13 @@ class Firebase {
       .limit(itemsCount)
       .get();
 
-  addProduct = (id, product) =>
-    this.db.collection("products").doc(id).set(product);
+  addProduct = (id, product) => {
+    this._validateId(id);
+    if (!product || typeof product !== "object") {
+      return Promise.reject(new Error("Invalid product object"));
+    }
+    return this.db.collection("products").doc(id).set(product);
+  };
 
   generateKey = () => this.db.collection("products").doc().id;
 
@@ -258,10 +325,20 @@ class Firebase {
 
   deleteImage = (id) => this.storage.ref("products").child(id).delete();
 
-  editProduct = (id, updates) =>
-    this.db.collection("products").doc(id).update(updates);
+  editProduct = (id, updates) => {
+    try {
+      this._validateId(id);
+      this._validateUpdates(updates);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return this.db.collection("products").doc(id).update(updates);
+  };
 
-  removeProduct = (id) => this.db.collection("products").doc(id).delete();
+  removeProduct = (id) => {
+    this._validateId(id);
+    return this.db.collection("products").doc(id).delete();
+  };
 }
 
 const firebaseInstance = new Firebase();
