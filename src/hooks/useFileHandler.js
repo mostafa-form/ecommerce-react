@@ -22,7 +22,9 @@ const useFileHandler = (initState) => {
     const regex = /(\.jpg|\.jpeg|\.png)$/i;
 
     setFileLoading(true);
-    if (!regex.exec(val)) {
+    // use test() instead of exec() to avoid returning match objects and reduce risk
+    // of misuse of RegExp exec() results. test() is sufficient for simple validation.
+    if (!regex.test(val)) {
       alert('File type must be JPEG or PNG', 'error');
       setFileLoading(false);
     } else if (size > 0.5) {

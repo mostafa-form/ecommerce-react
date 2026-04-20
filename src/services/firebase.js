@@ -13,6 +13,19 @@ class Firebase {
     this.auth = app.auth();
   }
 
+  // Simple validators to avoid passing unsanitized user input into firestore calls.
+  // These perform lightweight checks and reject clearly invalid input early.
+  isValidDocId = (id) => {
+    return typeof id === 'string' && id.length > 0 && /^[A-Za-z0-9_-]+$/.test(id);
+  };
+
+  sanitizeSearchKey = (key) => {
+    if (typeof key !== 'string') return '';
+    const s = key.trim().toLowerCase();
+    if (s.length === 0 || s.length > 100) return '';
+    return s;
+  };
+
   // AUTH ACTIONS ------------
 
   createAccount = (email, password) =>
@@ -34,9 +47,15 @@ class Firebase {
 
   passwordReset = (email) => this.auth.sendPasswordResetEmail(email);
 
-  addUser = (id, user) => this.db.collection("users").doc(id).set(user);
+  addUser = (id, user) => {
+    if (!this.isValidDocId(id)) return Promise.reject(new Error('Invalid id'));
+    return this.db.collection("users").doc(id).set(user);
+  };
 
-  getUser = (id) => this.db.collection("users").doc(id).get();
+  getUser = (id) => {
+    if (!this.isValidDocId(id)) return Promise.reject(new Error('Invalid id'));
+    return this.db.collection("users").doc(id).get();
+  };
 
   passwordUpdate = (password) => this.auth.currentUser.updatePassword(password);
 
@@ -80,8 +99,10 @@ class Firebase {
         .catch((error) => reject(error));
     });
 
-  updateProfile = (id, updates) =>
-    this.db.collection("users").doc(id).update(updates);
+  updateProfile = (id, updates) => {
+    if (!this.isValidDocId(id)) return Promise.reject(new Error('Invalid id'));
+    return this.db.collection("users").doc(id).update(updates);
+  };
 
   onAuthStateChanged = () =>
     new Promise((resolve, reject) => {
@@ -94,15 +115,20 @@ class Firebase {
       });
     });
 
-  saveBasketItems = (items, userId) =>
-    this.db.collection("users").doc(userId).update({ basket: items });
+  saveBasketItems = (items, userId) => {
+    if (!this.isValidDocId(userId)) return Promise.reject(new Error('Invalid user id'));
+    return this.db.collection("users").doc(userId).update({ basket: items });
+  };
 
   setAuthPersistence = () =>
     this.auth.setPersistence(app.auth.Auth.Persistence.LOCAL);
 
   // // PRODUCT ACTIONS --------------
 
-  getSingleProduct = (id) => this.db.collection("products").doc(id).get();
+  getSingleProduct = (id) => {
+    if (!this.isValidDocId(id)) return Promise.reject(new Error('Invalid product id'));
+    return this.db.collection("products").doc(id).get();
+  };
 
   getProducts = (lastRefKey) => {
     let didTimeout = false;
@@ -163,6 +189,9 @@ class Firebase {
   };
 
   searchProducts = (searchKey) => {
+    const sanitizedKey = this.sanitizeSearchKey(searchKey);
+    if (!sanitizedKey) return Promise.reject(new Error('Invalid search key'));
+
     let didTimeout = false;
 
     return new Promise((resolve, reject) => {
@@ -177,18 +206,23 @@ class Firebase {
         try {
           const searchedNameRef = productsRef
             .orderBy("name_lower")
-            .where("name_lower", ">=", searchKey)
-            .where("name_lower", "<=", `${searchKey}\uf8ff`)
-            .limit(12);
-          const searchedKeywordsRef = productsRef
-            .orderBy("dateAdded", "desc")
-            .where("keywords", "array-contains-any", searchKey.split(" "))
+            .where("name_lower", ">=", sanitizedKey)
+            .where("name_lower", "<=", `${sanitizedKey}\uf8ff`)
             .limit(12);
 
-          // const totalResult = await totalQueryRef.get();
+          const keywordsArray = sanitizedKey.split(/\s+/).filter(Boolean).slice(0, 10);
+
+          // execute keywords query only if there are tokens to search
+          let keywordsSnaps = { empty: true, forEach: () => {} };
           const nameSnaps = await searchedNameRef.get();
-          const keywordsSnaps = await searchedKeywordsRef.get();
-          // const total = totalResult.docs.length;
+
+          if (keywordsArray.length > 0) {
+            const searchedKeywordsRef = productsRef
+              .orderBy("dateAdded", "desc")
+              .where("keywords", "array-contains-any", keywordsArray)
+              .limit(12);
+            keywordsSnaps = await searchedKeywordsRef.get();
+          }
 
           clearTimeout(timeout);
           if (!didTimeout) {
@@ -244,8 +278,10 @@ class Firebase {
       .limit(itemsCount)
       .get();
 
-  addProduct = (id, product) =>
-    this.db.collection("products").doc(id).set(product);
+  addProduct = (id, product) => {
+    if (!this.isValidDocId(id)) return Promise.reject(new Error('Invalid product id'));
+    return this.db.collection("products").doc(id).set(product);
+  };
 
   generateKey = () => this.db.collection("products").doc().id;
 
@@ -258,10 +294,15 @@ class Firebase {
 
   deleteImage = (id) => this.storage.ref("products").child(id).delete();
 
-  editProduct = (id, updates) =>
-    this.db.collection("products").doc(id).update(updates);
+  editProduct = (id, updates) => {
+    if (!this.isValidDocId(id)) return Promise.reject(new Error('Invalid product id'));
+    return this.db.collection("products").doc(id).update(updates);
+  };
 
-  removeProduct = (id) => this.db.collection("products").doc(id).delete();
+  removeProduct = (id) => {
+    if (!this.isValidDocId(id)) return Promise.reject(new Error('Invalid product id'));
+    return this.db.collection("products").doc(id).delete();
+  };
 }
 
 const firebaseInstance = new Firebase();
