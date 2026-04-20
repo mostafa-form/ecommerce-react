@@ -16,25 +16,27 @@ const useFileHandler = (initState) => {
   };
 
   const onFileChange = (event, { name, type }) => {
-    const val = event.target.value;
-    const img = event.target.files[0];
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+    const img = files[0];
     const size = img.size / 1024 / 1024;
     const regex = /(\.jpg|\.jpeg|\.png)$/i;
 
     setFileLoading(true);
-    if (!regex.exec(val)) {
-      alert('File type must be JPEG or PNG', 'error');
+    const filename = img.name || event.target.value || '';
+    if (!regex.test(filename)) {
+      alert('File type must be JPEG or PNG');
       setFileLoading(false);
     } else if (size > 0.5) {
-      alert('File size exceeded 500kb, consider optimizing your image', 'error');
+      alert('File size exceeded 500kb, consider optimizing your image');
       setFileLoading(false);
     } else if (type === 'multiple') {
-      Array.from(event.target.files).forEach((file) => {
+      Array.from(files).forEach((file) => {
         const reader = new FileReader();
         reader.addEventListener('load', (e) => {
           setImageFile((oldFiles) => ({
             ...oldFiles,
-            [name]: [...oldFiles[name], { file, url: e.target.result, id: uuidv4() }]
+            [name]: [...(oldFiles[name] || []), { file, url: e.target.result, id: uuidv4() }]
           }));
         });
         reader.readAsDataURL(file);
@@ -45,10 +47,10 @@ const useFileHandler = (initState) => {
       const reader = new FileReader();
 
       reader.addEventListener('load', (e) => {
-        setImageFile({
-          ...imageFile,
+        setImageFile((old) => ({
+          ...old,
           [name]: { file: img, url: e.target.result }
-        });
+        }));
         setFileLoading(false);
       });
       reader.readAsDataURL(img);
