@@ -10,7 +10,7 @@
     "logs": "firebase functions:log"
   },
   "engines": {
-    "node": "8"
+    "node": "16"
   },
   "main": "index.js",
   "dependencies": {
@@ -21,6 +21,11 @@
     "eslint": "^5.12.0",
     "eslint-plugin-promise": "^4.0.1",
     "firebase-functions-test": "^0.2.0"
+  },
+  "overrides": {
+    "protobufjs": "6.11.2",
+    "tmp": "0.2.1",
+    "teeny-request": "2.0.0"
   },
   "private": true
 }
